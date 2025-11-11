@@ -1,37 +1,85 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using Selimetry.DBContext;
-using Selimetry.Models;
 using Selimetry.DTO;
+using Selimetry.Models;
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
 
 namespace Selimetry.Repositories
 {
-    public class MetricsRepository
+    public class MetricRepository 
     {
         private readonly ApplicationDbContext _context;
-        public MetricsRepository(ApplicationDbContext context)
+
+        public MetricRepository(ApplicationDbContext context)
         {
             _context = context;
         }
 
-        public async Task<List<Metric>> GetMetricsAsync(MetricsQueryParametersDTO parameters)
+        public async Task<IEnumerable<Metric>> GetAllAsync()
         {
-            var query = _context.Metrics.AsQueryable();
+            return await _context.Metrics.AsNoTracking().ToListAsync();
+        }
 
-            if (!string.IsNullOrEmpty(parameters.ServiceName))
-                query = query.Where(m => m.ServiceName == parameters.ServiceName);
+        public async Task<IEnumerable<Metric>> GetFilteredAsync(MetricsQueryParametersDTO query)
+        {
+            var metrics = _context.Metrics.AsQueryable();
+            if (query.Id.HasValue)
+                metrics = metrics.Where(m => m.ServiceName == query.ServiceName);
 
-            if (!string.IsNullOrEmpty(parameters.Environment))
-                query = query.Where(m => m.Environment == parameters.Environment);
+            if (!string.IsNullOrEmpty(query.ServiceName))
+                metrics = metrics.Where(m => m.ServiceName == query.ServiceName);
 
-            if (parameters.From.HasValue)
-                query = query.Where(m => m.Timestamp >= parameters.From.Value);
+            if (!string.IsNullOrEmpty(query.MetricName))
+                metrics = metrics.Where(m => m.MetricName == query.MetricName);
 
-            if (parameters.To.HasValue)
-                query = query.Where(m => m.Timestamp <= parameters.To.Value);
+            if (!string.IsNullOrEmpty(query.Environment))
+                metrics = metrics.Where(m => m.Environment == query.Environment);
 
-            return await query.OrderByDescending(m => m.Timestamp).ToListAsync();
+            if (query.From.HasValue)
+                metrics = metrics.Where(m => m.Timestamp >= query.From.Value);
+
+            if (query.To.HasValue)
+                metrics = metrics.Where(m => m.Timestamp <= query.To.Value);
+
+            return await metrics.AsNoTracking().ToListAsync();
         }
 
 
+        public async Task<Boolean> DeleteAsync(MetricsQueryParametersDTO query)
+        {
+            var metrics = _context.Metrics.AsQueryable();
+            if (query.Id.HasValue)
+                metrics = metrics.Where(m => m.ServiceName == query.ServiceName);
+
+            if (!string.IsNullOrEmpty(query.ServiceName))
+                metrics = metrics.Where(m => m.ServiceName == query.ServiceName);
+
+            if (!string.IsNullOrEmpty(query.MetricName))
+                metrics = metrics.Where(m => m.MetricName == query.MetricName);
+
+            if (!string.IsNullOrEmpty(query.Environment))
+                metrics = metrics.Where(m => m.Environment == query.Environment);
+
+            if (query.From.HasValue)
+                metrics = metrics.Where(m => m.Timestamp >= query.From.Value);
+
+            if (query.To.HasValue)
+                metrics = metrics.Where(m => m.Timestamp <= query.To.Value);
+            if (metrics != null)
+            {
+                _context.Metrics.RemoveRange(metrics);
+                await _context.SaveChangesAsync();
+                return true;
+
+            }
+            else
+            {
+                return false;
+            }
+        }
+
+        
     }
 }

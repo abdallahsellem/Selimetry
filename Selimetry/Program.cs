@@ -5,6 +5,7 @@ using System;
 using Selimetry.Mappings;
 using Selimetry.Repositories;
 using Selimetry.Services.BackGroundServices;
+using Selimetry.Services.MetricsCalculators;
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddControllers();
@@ -20,6 +21,13 @@ Console.WriteLine($"Using connection string: {connectionString}");
 builder.Services.AddDbContext<ApplicationDbContext>(options =>
     options.UseNpgsql(connectionString));
 builder.Services.AddScoped<LogsRepository>();
+builder.Services.AddScoped<MetricRepository>();
+
+builder.Services.AddScoped<IMetricCalculator, RequestCountCalculator>();
+builder.Services.AddScoped<IMetricCalculator, ErrorRateCalculator>();
+builder.Services.AddScoped<IMetricCalculator, ActivityByHourCalculator>();
+builder.Services.AddScoped<IMetricCalculator, ExceptionRateCalculator>();
+builder.Services.AddScoped<IMetricCalculator, HealthScoreCalculator>();
 builder.Services.AddAutoMapper(typeof(LogsMapper));
 builder.Services.AddHostedService<MetricsAggregatorService>();
 

@@ -12,7 +12,7 @@ namespace Selimetry.Services.BackGroundServices
 {
     public class MetricsAggregatorService : BackgroundService
     {
-        private readonly TimeSpan _interval = TimeSpan.FromSeconds(15);
+        private readonly TimeSpan _interval = TimeSpan.FromSeconds(250);
         private readonly TimeSpan _aggregationWindow = TimeSpan.FromMinutes(5);
         private readonly SemaphoreSlim _lock = new(1, 1);
         private readonly IServiceScopeFactory _scopeFactory;

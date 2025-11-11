@@ -1,34 +1,37 @@
 ﻿using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Selimetry.DTO;
+using Selimetry.Models;
+using Selimetry.Repositories;
 
 namespace Selimetry.Controllers
 {
-    [Route("api/[controller]")]
+    [Route("api/metrics")]
     [ApiController]
     public class MetricsController : ControllerBase
     {
-        [HttpGet("api/metrics")]
-        public IActionResult GetLogs()
+        private readonly MetricRepository _repository;
+
+        public MetricsController(MetricRepository repository)
         {
-            // Placeholder logic to retrieve logs
-            var logs = new[]
-            {
-                new { Id = 1, Message = "metrics entry 1", Timestamp = DateTime.UtcNow },
-                new { Id = 2, Message = "metrics entry 2", Timestamp = DateTime.UtcNow }
-            };
-            return Ok(logs);
+            _repository = repository;
         }
-        [HttpPost("api/metrics")]
-        public IActionResult CreateLog([FromBody] MetricsDTO metricDTO)
+        [HttpGet]
+        public async Task<ActionResult<IEnumerable<Metric>>> GetAll([FromQuery] MetricsQueryParametersDTO query)
         {
-            if (!ModelState.IsValid)
-            {
-                return BadRequest(ModelState);
-            }
-            // Placeholder logic to save the log
-            // In a real application, you would save to the database here
-            return CreatedAtAction(nameof(GetLogs), new { id = 1 }, metricDTO); // Assuming the new log gets ID 1
+            var metrics = await _repository.GetFilteredAsync(query);
+            return Ok(metrics);
         }
-    }
+
+
+        [HttpDelete("{id}")]
+        public async Task<ActionResult> Delete([FromQuery] MetricsQueryParametersDTO query)
+        {
+            bool existing =await _repository.DeleteAsync(query);
+            if (existing == false)
+                return NotFound();
+            return Ok();
+        }
+    
+}
 }
