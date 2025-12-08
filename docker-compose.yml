@@ -35,7 +35,18 @@ services:
           - postgres_data:/var/lib/postgresql/data
         networks:
           - observability_network
-
+    grafana:
+        image: grafana/grafana:latest
+        container_name: grafana
+        ports:
+          - "3000:3000"
+        environment:
+          - GF_SECURITY_ADMIN_USER=admin
+          - GF_SECURITY_ADMIN_PASSWORD=admin
+        networks:
+          - observability_network
+        depends_on:
+            - db
     zookeeper:
         image: confluentinc/cp-zookeeper:7.5.0
         container_name: zookeeper
