@@ -7,7 +7,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Selimetry.Migrations
 {
     /// <inheritdoc />
-    public partial class MetricNameColumn : Migration
+    public partial class intial_migrations : Migration
     {
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)

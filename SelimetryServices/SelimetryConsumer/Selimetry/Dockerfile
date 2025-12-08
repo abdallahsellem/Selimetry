@@ -28,3 +28,5 @@ COPY . .
 # Set working directory to project
 WORKDIR /app/Selimetry
 
+# RUN dotnet ef database update
+

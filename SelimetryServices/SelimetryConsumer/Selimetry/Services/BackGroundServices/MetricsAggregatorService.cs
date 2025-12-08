@@ -7,22 +7,24 @@ using System.Threading;
 using System.Threading.Tasks;
 using Selimetry.Models;
 using Selimetry.Services.MetricsCalculators;
+using Selimetry.Services;
 
 namespace Selimetry.Services.BackGroundServices
 {
     public class MetricsAggregatorService : BackgroundService
     {
-        private readonly TimeSpan _interval = TimeSpan.FromSeconds(250);
         private readonly TimeSpan _aggregationWindow = TimeSpan.FromMinutes(5);
-        private readonly SemaphoreSlim _lock = new(1, 1);
         private readonly IServiceScopeFactory _scopeFactory;
         private readonly List<IMetricCalculator> _calculators;
+        private readonly KafkaConsumerService _kafkaConsumerService;
+        private readonly ILogger<MetricsAggregatorService> _logger;
 
-        public MetricsAggregatorService(IServiceScopeFactory scopeFactory)
+        public MetricsAggregatorService(IServiceScopeFactory scopeFactory, KafkaConsumerService kafkaConsumerService, ILogger<MetricsAggregatorService> logger)
         {
             _scopeFactory = scopeFactory;
+            _kafkaConsumerService = kafkaConsumerService;
+            _logger = logger;
 
-            // Register all metric calculators
             _calculators = new List<IMetricCalculator>
             {
                 new RequestCountCalculator(),
@@ -33,117 +35,93 @@ namespace Selimetry.Services.BackGroundServices
                 new HealthScoreCalculator()
             };
         }
+
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
         {
-            using var timer = new PeriodicTimer(_interval);
-            Console.WriteLine($"Metrics Aggregator Service started at {DateTimeOffset.Now}");
+            _logger.LogInformation($"Metrics Aggregator Service started at {DateTimeOffset.Now}");
+
+            var buffer = new List<Log>();
+            var lastAggregationTime = DateTime.UtcNow;
+            var aggregationInterval = TimeSpan.FromSeconds(90);
 
             try
             {
-                while (await timer.WaitForNextTickAsync(stoppingToken))
+                while (!stoppingToken.IsCancellationRequested)
                 {
-                    if (stoppingToken.IsCancellationRequested)
-                        break;
-
-                    if (!await _lock.WaitAsync(0, stoppingToken))
-                    {
-                        Console.WriteLine("Previous execution still running — skipping this tick.");
-                        continue;
-                    }
-
                     try
                     {
-                        var start = DateTime.UtcNow;
-                        await RunAggregationJobAsync(stoppingToken);
-                        var elapsed = DateTime.UtcNow - start;
-                        Console.WriteLine("Job completed in {0} ms", elapsed.TotalMilliseconds);
+                        while (_kafkaConsumerService.Reader.TryRead(out var log))
+                        {
+                            buffer.Add(log);
+                            if (buffer.Count >= 1000)
+                            {
+                                await ProcessBufferAsync(buffer, stoppingToken);
+                                buffer.Clear();
+                                lastAggregationTime = DateTime.UtcNow;
+                            }
+                        }
+
+                        if (buffer.Count > 0 && (DateTime.UtcNow - lastAggregationTime) > aggregationInterval)
+                        {
+                            await ProcessBufferAsync(buffer, stoppingToken);
+                            buffer.Clear();
+                            lastAggregationTime = DateTime.UtcNow;
+                        }
+
+                        if (!await _kafkaConsumerService.Reader.WaitToReadAsync(stoppingToken))
+                        {
+                            break;
+                        }
                     }
                     catch (OperationCanceledException)
                     {
-                        Console.WriteLine("Operation canceled — stopping background service.");
                         break;
                     }
                     catch (Exception ex)
                     {
-                        Console.WriteLine("Error while executing job: {0}", ex);
-                    }
-                    finally
-                    {
-                        _lock.Release();
+                        _logger.LogError($"Error in aggregator loop: {ex.Message}");
                     }
                 }
             }
             finally
             {
-                Console.WriteLine($"Metrics Aggregator Service stopped at {DateTimeOffset.Now}");
+                if (buffer.Count > 0)
+                {
+                    await ProcessBufferAsync(buffer, CancellationToken.None);
+                }
+                _logger.LogInformation($"Metrics Aggregator Service stopped at {DateTimeOffset.Now}");
             }
         }
 
-        private async Task RunAggregationJobAsync(CancellationToken token)
+        private async Task ProcessBufferAsync(List<Log> logs, CancellationToken token)
         {
-            Console.WriteLine("=== Running Metrics Aggregation at {0} ===", DateTimeOffset.Now);
+            if (logs.Count == 0) return;
+
+            _logger.LogInformation($"Processing batch of {logs.Count} logs...");
+            var now = DateTime.UtcNow;
 
             using var scope = _scopeFactory.CreateScope();
             var context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-            var comparisonService = new MetricComparisonService();
 
-            var cutoffTime = DateTime.UtcNow.Subtract(_aggregationWindow);
-            var now = DateTime.UtcNow;
-
-            // Get all logs within the aggregation window
-            var recentLogs = await context.Logs
-                .Where(l => l.Timestamp >= cutoffTime)
-                .ToListAsync();
-            Console.WriteLine("Fetched {0} logs from database", recentLogs.Count);
-            Console.WriteLine("Aggregation window: {0} to {1}", cutoffTime, now);
-            if (!recentLogs.Any())
-            {
-                Console.WriteLine("No logs found in the aggregation window.");
-                return;
-            }
-
-            Console.WriteLine("Processing {0} logs from the last {1} minutes",
-                recentLogs.Count, _aggregationWindow.TotalMinutes);
-
-            var allMetrics = new List<Metric>();
-
-            // Run all calculators
             foreach (var calculator in _calculators)
             {
                 try
                 {
-                    Console.WriteLine("Running {0} calculator...", calculator.MetricCategory);
-                    var metrics = await calculator.CalculateMetricsAsync(recentLogs, now);
+                    var metrics = await calculator.CalculateMetricsAsync(logs, now);
 
                     if (metrics.Any())
                     {
-                        allMetrics.AddRange(metrics);
-                        Console.WriteLine("  ✓ Generated {0} metrics", metrics.Count);
+                        context.Metrics.AddRange(metrics);
                     }
                 }
                 catch (Exception ex)
                 {
-                    Console.WriteLine("  ✗ Error in {0} calculator: {1}", calculator.MetricCategory, ex.Message);
+                    _logger.LogError($"Error in {calculator.MetricCategory} calculator: {ex.Message}");
                 }
             }
 
-            // Filter only changed metrics
-            var changedMetrics = await comparisonService.FilterChangedMetrics(context, allMetrics);
-
-            // Save to database
-            if (changedMetrics.Any())
-            {
-                context.Metrics.AddRange(changedMetrics);
-                await context.SaveChangesAsync();
-                Console.WriteLine("✓ Saved {0} new metrics to database (out of {1} calculated)",
-                    changedMetrics.Count, allMetrics.Count);
-            }
-            else
-            {
-                Console.WriteLine("✓ No new metrics to insert (no changes detected)");
-            }
-
-            Console.WriteLine("=== Job finished at {0} ===\n", DateTimeOffset.Now);
+            await context.SaveChangesAsync(token);
+            _logger.LogInformation("Batch processed and saved.");
         }
     }
 }

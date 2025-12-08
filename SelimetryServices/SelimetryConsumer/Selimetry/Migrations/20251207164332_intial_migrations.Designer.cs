@@ -12,8 +12,8 @@ using Selimetry.DBContext;
 namespace Selimetry.Migrations
 {
     [DbContext(typeof(ApplicationDbContext))]
-    [Migration("20251110210926_MetricNameColumn")]
-    partial class MetricNameColumn
+    [Migration("20251207164332_intial_migrations")]
+    partial class intial_migrations
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
