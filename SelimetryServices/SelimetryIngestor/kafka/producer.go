@@ -20,7 +20,7 @@ func InitKafkaProducer() {
 	LogQueue = make(chan []byte, 500_0000) // buffer for bursts
 
 	Writer = kafka.NewWriter(kafka.WriterConfig{
-		Brokers:          []string{"localhost:19092"},
+		Brokers:          []string{"kafka:29092"},
 		Topic:            "logs-topic",
 		Async:            true,
 		CompressionCodec: snappy.NewCompressionCodec(),

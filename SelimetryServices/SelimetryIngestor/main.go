@@ -34,7 +34,7 @@ func main() {
 	router.POST("/logs", addLogs)
 
 	go func() {
-		if err := router.Run("localhost:8081"); err != nil {
+		if err := router.Run("0.0.0.0:8081"); err != nil {
 			log.Fatalf("Server failed: %v", err)
 		}
 	}()

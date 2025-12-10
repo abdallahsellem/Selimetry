@@ -19,8 +19,16 @@ services:
         networks:
             - observability_network
         depends_on:
-            - db
-            - kafka
+          db:
+            condition: service_healthy
+          kafka:
+            condition: service_healthy
+        healthcheck:
+            test: ["CMD", "curl", "-f", "http://localhost:8080"]
+            interval: 10s
+            timeout: 5s
+            retries: 5
+        
     db:
         image: postgres:16
         container_name: observability_db
@@ -30,23 +38,33 @@ services:
           POSTGRES_PASSWORD: 123456
           POSTGRES_DB: Selimetry
         ports:
-          - "5432:5432"
-        volumes:
-          - postgres_data:/var/lib/postgresql/data
+          - "5433:5432"
+        # volumes:
+        #   - postgres_data:/var/lib/postgresql/data
         networks:
           - observability_network
-    grafana:
-        image: grafana/grafana:latest
-        container_name: grafana
-        ports:
-          - "3000:3000"
-        environment:
-          - GF_SECURITY_ADMIN_USER=admin
-          - GF_SECURITY_ADMIN_PASSWORD=admin
-        networks:
-          - observability_network
-        depends_on:
-            - db
+        healthcheck:
+            test: ["CMD", "pg_isready", "-U", "admin", "-d", "Selimetry", "-h", "localhost", "-p", "5432"]
+            interval: 10s
+            timeout: 5s
+            retries: 5
+
+    # grafana:
+    #     image: grafana/grafana:latest
+    #     container_name: grafana
+    #     ports:
+    #       - "3000:3000"
+    #     environment:
+    #       - GF_SECURITY_ADMIN_USER=admin
+    #       - GF_SECURITY_ADMIN_PASSWORD=admin
+    #     networks:
+    #       - observability_network
+    #     depends_on:
+    #       db:
+    #         condition: service_healthy
+    #       kafka:
+    #         condition: service_healthy
+
     zookeeper:
         image: confluentinc/cp-zookeeper:7.5.0
         container_name: zookeeper
@@ -57,12 +75,30 @@ services:
           - "2181:2181"
         networks:
           - observability_network
+        # 1. ADD THIS: Zookeeper needs a way to tell Docker it's ready
+        healthcheck:
+          test: echo srvr | nc localhost 2181 || exit 1
+          interval: 10s
+          timeout: 5s
+          retries: 5
+
+    ingestor:
+        build:
+            context: ./SelimetryServices/SelimetryIngestor  # Point to your new folder
+            dockerfile: Dockerfile
+        ports:
+            - "8081:8081"           # External access for your tests
+        networks:
+            - observability_network
+        depends_on:
+            - kafka
 
     kafka:
         image: confluentinc/cp-kafka:7.5.0
         container_name: kafka
         depends_on:
-          - zookeeper
+          zookeeper:
+            condition: service_healthy # 2. ADD THIS: Wait for ZK to be healthy before starting Kafka
         ports:
           - "29092:29092"
           - "19092:19092"
@@ -77,6 +113,12 @@ services:
           - KAFKA_AUTO_CREATE_TOPICS_ENABLE=true
         networks:
           - observability_network
+        healthcheck:
+          # Note: This command uses the internal port 29092, which is correct
+          test: ["CMD", "kafka-topics", "--bootstrap-server", "localhost:29092", "--list"]
+          interval: 10s
+          timeout: 50s
+          retries: 5
 volumes:
   postgres_data:
 

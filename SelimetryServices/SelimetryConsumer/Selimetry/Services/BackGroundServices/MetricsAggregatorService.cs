@@ -102,6 +102,7 @@ namespace Selimetry.Services.BackGroundServices
 
             using var scope = _scopeFactory.CreateScope();
             var context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            _logger.LogInformation($"Connected to database ***********************");
 
             foreach (var calculator in _calculators)
             {
@@ -111,6 +112,7 @@ namespace Selimetry.Services.BackGroundServices
 
                     if (metrics.Any())
                     {
+                        _logger.LogInformation($"Add New Metrics");
                         context.Metrics.AddRange(metrics);
                     }
                 }
